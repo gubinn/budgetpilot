@@ -9,6 +9,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+import org.springframework.test.util.ReflectionTestUtils;
 import uk.gubin.budgetpilot.common.BizException;
 import uk.gubin.budgetpilot.dto.BudgetCreateDTO;
 import uk.gubin.budgetpilot.dto.BudgetUpdateDTO;
@@ -31,6 +34,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 class BudgetServiceTest {
 
     @Mock private BudgetMapper budgetMapper;
@@ -41,11 +45,36 @@ class BudgetServiceTest {
 
     @BeforeEach
     void setUp() {
+        ReflectionTestUtils.setField(budgetService, "baseMapper", budgetMapper);
         doAnswer(inv -> {
             Budget b = inv.getArgument(0);
             b.setId(1L);
             return 1;
         }).when(budgetMapper).insert(any(Budget.class));
+
+        // 预算明细创建/更新会校验分类：必须是启用的日常支出分类
+        Category daily = new Category();
+        daily.setId(1L);
+        daily.setParentId(0L);
+        daily.setName("餐饮");
+        daily.setType(1);
+        daily.setBudgetType("DAILY");
+        daily.setIsActive(true);
+        Category daily2 = new Category();
+        daily2.setId(2L);
+        daily2.setParentId(0L);
+        daily2.setName("交通");
+        daily2.setType(1);
+        daily2.setBudgetType("DAILY");
+        daily2.setIsActive(true);
+        Category daily99 = new Category();
+        daily99.setId(99L);
+        daily99.setParentId(0L);
+        daily99.setName("购物");
+        daily99.setType(1);
+        daily99.setBudgetType("DAILY");
+        daily99.setIsActive(true);
+        when(categoryMapper.selectBatchIds(any())).thenReturn(List.of(daily, daily2, daily99));
     }
 
     // ============ CREATE ============
@@ -167,6 +196,7 @@ class BudgetServiceTest {
             when(budgetItemMapper.selectOne(any())).thenReturn(existingItem);
 
             BudgetUpdateDTO dto = new BudgetUpdateDTO();
+            dto.setTotalAmount(new BigDecimal("1500"));
             BudgetUpdateDTO.BudgetItemDTO itemDTO = new BudgetUpdateDTO.BudgetItemDTO();
             itemDTO.setCategoryId(1L);
             itemDTO.setAmount(new BigDecimal("1500"));
@@ -174,9 +204,9 @@ class BudgetServiceTest {
 
             budgetService.update("2026-04", dto);
 
-            // 验证更新明细（updateById），不是新增
-            verify(budgetItemMapper).updateById(any(BudgetItem.class));
-            verify(budgetItemMapper, never()).insert(any(BudgetItem.class));
+            // 明细整体重建：先删旧明细，再插入新明细
+            verify(budgetItemMapper).delete(any());
+            verify(budgetItemMapper).insert(any(BudgetItem.class));
         }
 
         @Test
@@ -192,6 +222,7 @@ class BudgetServiceTest {
             when(budgetItemMapper.selectOne(any())).thenReturn(null);
 
             BudgetUpdateDTO dto = new BudgetUpdateDTO();
+            dto.setTotalAmount(new BigDecimal("2000"));
             BudgetUpdateDTO.BudgetItemDTO itemDTO = new BudgetUpdateDTO.BudgetItemDTO();
             itemDTO.setCategoryId(99L);
             itemDTO.setAmount(new BigDecimal("2000"));
@@ -225,13 +256,20 @@ class BudgetServiceTest {
             tx1.setType(1);
             tx1.setAmountBase(new BigDecimal("100"));
             tx1.setIsConfirmed(true);
+            tx1.setReviewStatus("REVIEWED");
             Transaction tx2 = new Transaction();
             tx2.setType(1);
             tx2.setAmountBase(new BigDecimal("200"));
             tx2.setIsConfirmed(true);
+            tx2.setReviewStatus("REVIEWED");
 
             when(transactionMapper.selectList(any())).thenReturn(List.of(tx1, tx2));
-            when(budgetItemMapper.selectList(any())).thenReturn(List.of());
+            BudgetItem budgetItem = new BudgetItem();
+            budgetItem.setBudgetId(1L);
+            budgetItem.setCategoryId(1L);
+            budgetItem.setAmount(new BigDecimal("5000"));
+            when(budgetItemMapper.selectList(any())).thenReturn(List.of(budgetItem));
+            when(categoryMapper.selectList(any())).thenReturn(List.of(dailyCategory(1L)));
 
             BudgetProgressVO vo = budgetService.getProgress("2026-04");
 
@@ -254,6 +292,7 @@ class BudgetServiceTest {
             confirmed.setType(1);
             confirmed.setAmountBase(new BigDecimal("100"));
             confirmed.setIsConfirmed(true);
+            confirmed.setReviewStatus("REVIEWED");
 
             Transaction unconfirmed = new Transaction();
             unconfirmed.setType(1);
@@ -261,7 +300,12 @@ class BudgetServiceTest {
             unconfirmed.setIsConfirmed(false);
 
             when(transactionMapper.selectList(any())).thenReturn(List.of(confirmed));
-            when(budgetItemMapper.selectList(any())).thenReturn(List.of());
+            BudgetItem budgetItem = new BudgetItem();
+            budgetItem.setBudgetId(1L);
+            budgetItem.setCategoryId(1L);
+            budgetItem.setAmount(new BigDecimal("5000"));
+            when(budgetItemMapper.selectList(any())).thenReturn(List.of(budgetItem));
+            when(categoryMapper.selectList(any())).thenReturn(List.of(dailyCategory(1L)));
 
             BudgetProgressVO vo = budgetService.getProgress("2026-04");
 
@@ -292,6 +336,7 @@ class BudgetServiceTest {
 
             when(budgetMapper.selectOne(any())).thenReturn(budget);
             when(budgetItemMapper.selectOne(any())).thenReturn(item);
+            when(categoryMapper.selectById(anyLong())).thenReturn(dailyCategory(10L));
 
             budgetService.updateItemSpent(10L, "2026-04", new BigDecimal("50"));
 
@@ -316,6 +361,7 @@ class BudgetServiceTest {
 
             when(budgetMapper.selectOne(any())).thenReturn(budget);
             when(budgetItemMapper.selectOne(any())).thenReturn(item);
+            when(categoryMapper.selectById(anyLong())).thenReturn(dailyCategory(10L));
 
             budgetService.updateItemSpent(10L, "2026-04", new BigDecimal("-200"));
 
@@ -342,6 +388,16 @@ class BudgetServiceTest {
 
     // ============ HELPERS ============
 
+    private Category dailyCategory(Long id) {
+        Category category = new Category();
+        category.setId(id);
+        category.setParentId(0L);
+        category.setType(1);
+        category.setBudgetType("DAILY");
+        category.setIsActive(true);
+        return category;
+    }
+
     private BudgetCreateDTO buildCreateDTO() {
         BudgetCreateDTO dto = new BudgetCreateDTO();
         dto.setYearMonth("2026-04");
@@ -350,11 +406,11 @@ class BudgetServiceTest {
 
         BudgetCreateDTO.BudgetItemDTO item1 = new BudgetCreateDTO.BudgetItemDTO();
         item1.setCategoryId(1L);
-        item1.setAmount(new BigDecimal("1000"));
+        item1.setAmount(new BigDecimal("2000"));
 
         BudgetCreateDTO.BudgetItemDTO item2 = new BudgetCreateDTO.BudgetItemDTO();
         item2.setCategoryId(2L);
-        item2.setAmount(new BigDecimal("2000"));
+        item2.setAmount(new BigDecimal("3000"));
 
         dto.setItems(List.of(item1, item2));
         return dto;

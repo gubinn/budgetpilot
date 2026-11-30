@@ -1,5 +1,24 @@
 # 变更记录
 
+## 2026-11-30（复核复查）— 复核后补算预算、转账金额符号与回归测试
+
+### 修复
+- 复核交易（`PENDING` → `REVIEWED`）即使分类、金额都没变，也会重算该分类当月的预算已消费。此前待复核交易创建时事件监听器会跳过预算，复核时若原分类可直接沿用（典型是收入复核），预算 `spent` 会一直少这笔。
+- PC 与手机复核弹窗里，转账（type=3）金额不再显示 `+¥`，避免把转出看成收入；只有收入/退款显示加号。
+- `registerCacheClearSync` 对空交易日期和非事务调用做了保护，不再抛 `NullPointerException` / `IllegalStateException`。
+- 手机端新增交易表单补齐校验规则和 `path`：此前 `n-form` 没有 `rules`，金额/账户/分类都没绑定 `path`，空表单点「提交交易」会直接发请求；现在与桌面端一致，空表单会被拦截并提示「请输入金额」「请选择账户」「请选择分类」。
+- 直接打开或刷新 `/transactions/add` 会返回 404 JSON（SPA fallback 只兜底了单段路径和 `/transactions/edit/**`）；补上 `/transactions/add` 的 `forward:/index.html`。
+
+### 测试
+- 新增 Playwright `transaction-review-category.spec.js`：覆盖 PC 收入复核自动带出原分类、展开下拉改选分类、手机抽屉内选分类并保存，共 3 个用例（重复跑 3 轮稳定通过）。
+- `TransactionServiceTest` 新增「复核 PENDING→REVIEWED 且分类未变 - 仍重算预算」用例。
+- 重写 `frontend.spec.js`：不再用 `admin/admin123` 真实登录、不再向真实账本写入测试交易；统一 mock 接口并注入登录态，11 个 UI 回归用例恢复通过（含手机端空表单拦截、`/transactions/add` 深链、移动端新增交易提交体）。
+- 修复测试基座：`ServiceImpl` 的 `baseMapper` 不在构造器参数里，`@InjectMocks` 只走构造器注入，导致多个 Service 单测全部 NPE；补上显式注入并同步过期断言后，`mvn test` 235 个用例全绿（此前 69 个失败/错误）。
+
+### 验证
+- `mvn test`：235 tests, 0 failures, 0 errors。
+- `npx playwright test`：21 个 e2e 全部通过（复核 3 + 转账复核 1 + 分类 3 + 前端回归 11 + 其它 3）。
+
 ## 2026-11-30（复核分类）— 修复复核弹窗选不了分类
 
 ### 修复

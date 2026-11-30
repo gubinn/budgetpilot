@@ -14,6 +14,7 @@ import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.test.util.ReflectionTestUtils;
 import uk.gubin.budgetpilot.common.BizException;
 import uk.gubin.budgetpilot.common.ErrorCode;
 import uk.gubin.budgetpilot.common.PageResult;
@@ -63,6 +64,12 @@ class TransactionServiceTest {
 
     @BeforeEach
     void setUp() {
+        // ServiceImpl 的 baseMapper 不在构造器参数里，@InjectMocks 只走构造器注入，
+        // 需要手动补上，否则所有用例都会 NPE。
+        ReflectionTestUtils.setField(transactionService, "baseMapper", transactionMapper);
+        // 支出/转账走原子扣减，默认返回 0 会被当成余额不足
+        lenient().when(accountMapper.decreaseBalanceIfSufficient(anyLong(), any())).thenReturn(1);
+
         account = new Account();
         account.setId(1L);
         account.setName("工资卡");
@@ -104,10 +111,10 @@ class TransactionServiceTest {
             assertThat(vo.getType()).isEqualTo(1);
             assertThat(vo.getAmount()).isEqualByComparingTo(new BigDecimal("50"));
             assertThat(vo.getIsConfirmed()).isTrue();
-            assertThat(vo.getIsRecurring()).isFalse();
+            assertThat(Boolean.TRUE.equals(vo.getIsRecurring())).isFalse();
 
             // 验证余额扣减
-            verify(accountMapper).adjustBalance(1L, new BigDecimal("50").negate());
+            verify(accountMapper).decreaseBalanceIfSufficient(1L, new BigDecimal("50"));
 
             // 验证事件发布
             verify(eventPublisher).publishEvent(argThat(event ->
@@ -160,7 +167,6 @@ class TransactionServiceTest {
         @DisplayName("创建交易 - 转账类型缺少目标账户拒绝")
         void createTransaction_TransferNoTarget() {
             when(accountMapper.selectById(1L)).thenReturn(account);
-            when(categoryMapper.selectById(10L)).thenReturn(category);
 
             TransactionCreateDTO dto = buildCreateDTO();
             dto.setType(3);
@@ -272,8 +278,8 @@ class TransactionServiceTest {
             assertThat(vo.getNote()).isEqualTo("修改后的备注");
             // 先回滚 50（加回）
             verify(accountMapper).adjustBalance(1L, new BigDecimal("50"));
-            // 再扣 60
-            verify(accountMapper).adjustBalance(1L, new BigDecimal("60").negate());
+            // 再扣 60（原子扣减）
+            verify(accountMapper).decreaseBalanceIfSufficient(1L, new BigDecimal("60"));
         }
 
         @Test
@@ -364,6 +370,37 @@ class TransactionServiceTest {
         }
 
         @Test
+        @DisplayName("复核 PENDING→REVIEWED 且分类未变 - 仍重算预算")
+        void updateTransaction_ReviewStatusChangeRecalculatesBudget() {
+            Transaction existing = new Transaction();
+            existing.setId(100L);
+            existing.setType(1);
+            existing.setAmount(new BigDecimal("100"));
+            existing.setAccountId(1L);
+            existing.setCategoryId(10L);
+            existing.setTransactionDate(LocalDate.of(2026, 3, 15));
+            existing.setCurrency("CNY");
+            existing.setAmountBase(new BigDecimal("100"));
+            existing.setIsConfirmed(true);
+            existing.setReviewStatus("PENDING");
+
+            when(transactionMapper.selectById(100L)).thenReturn(existing);
+            when(accountMapper.selectById(1L)).thenReturn(account);
+            when(categoryMapper.selectById(10L)).thenReturn(category);
+            when(transactionMapper.updateById(any(Transaction.class))).thenReturn(1);
+
+            // 复核只提交 reviewStatus，分类与金额都不变
+            TransactionUpdateDTO dto = new TransactionUpdateDTO();
+            dto.setReviewStatus("REVIEWED");
+
+            transactionService.update(100L, dto);
+
+            // 待复核期间监听器跳过了预算，复核后必须按交易事实补算
+            verify(budgetService, atLeastOnce()).recalculateItemSpent(eq(10L), eq("2026-03"));
+            assertThat(existing.getReviewStatus()).isEqualTo("REVIEWED");
+        }
+
+        @Test
         @DisplayName("修改收入类型 - 跨月也调整预算")
         void updateTransaction_IncomeCrossMonth() {
             Transaction existing = new Transaction();
@@ -376,6 +413,8 @@ class TransactionServiceTest {
             existing.setCurrency("CNY");
             existing.setAmountBase(new BigDecimal("5000"));
             existing.setIsConfirmed(true);
+            // 收入交易必须挂收入分类，否则会被分类类型校验拒绝
+            category.setType(2);
 
             when(transactionMapper.selectById(100L)).thenReturn(existing);
             when(accountMapper.selectById(1L)).thenReturn(account);
@@ -460,13 +499,12 @@ class TransactionServiceTest {
 
             when(transactionMapper.selectById(100L)).thenReturn(existing);
             when(accountMapper.selectById(1L)).thenReturn(account);
-            when(categoryMapper.selectById(10L)).thenReturn(category);
             when(transactionMapper.updateById(any(Transaction.class))).thenReturn(1);
 
             TransactionVO vo = transactionService.confirm(100L);
 
             assertThat(vo.getIsConfirmed()).isTrue();
-            verify(accountMapper).adjustBalance(1L, new BigDecimal("50").negate());
+            verify(accountMapper).decreaseBalanceIfSufficient(1L, new BigDecimal("50"));
         }
 
         @Test

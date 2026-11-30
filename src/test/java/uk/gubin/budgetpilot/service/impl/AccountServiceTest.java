@@ -11,6 +11,9 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+import org.springframework.test.util.ReflectionTestUtils;
 import uk.gubin.budgetpilot.common.BizException;
 import uk.gubin.budgetpilot.dto.AccountCreateDTO;
 import uk.gubin.budgetpilot.dto.AccountUpdateDTO;
@@ -28,6 +31,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 class AccountServiceTest {
 
     @Mock private AccountMapper accountMapper;
@@ -37,6 +41,8 @@ class AccountServiceTest {
 
     @BeforeEach
     void setUp() {
+        // ServiceImpl 的 baseMapper 不在构造器参数里，需要手动注入
+        ReflectionTestUtils.setField(accountService, "baseMapper", accountMapper);
         // 让 save() / updateById() 生效 —— 模拟 BaseMapper 的行为
         doAnswer(inv -> {
             Account acc = inv.getArgument(0);

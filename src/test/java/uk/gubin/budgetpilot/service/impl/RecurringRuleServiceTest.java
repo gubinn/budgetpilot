@@ -9,6 +9,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
+import uk.gubin.budgetpilot.common.BizException;
 import uk.gubin.budgetpilot.dto.TransactionCreateDTO;
 import uk.gubin.budgetpilot.entity.Account;
 import uk.gubin.budgetpilot.entity.Category;
@@ -35,6 +37,12 @@ class RecurringRuleServiceTest {
     @Mock private AccountMapper accountMapper;
     @Mock private CategoryMapper categoryMapper;
     @InjectMocks private RecurringRuleServiceImpl recurringRuleService;
+
+    @BeforeEach
+    void injectBaseMapper() {
+        // ServiceImpl 的 baseMapper 不在构造器参数里，需要手动注入
+        ReflectionTestUtils.setField(recurringRuleService, "baseMapper", recurringRuleMapper);
+    }
 
     // ============ GET RULES DUE TODAY ============
 
@@ -115,6 +123,8 @@ class RecurringRuleServiceTest {
             rule.setNote("自动生成的房租");
             rule.setAutoConfirm(true);
             rule.setExtFields(null);
+            rule.setNextExecute(LocalDate.of(2026, 4, 1));
+            rule.setStartDate(LocalDate.of(2026, 1, 1));
 
             account = new Account();
             account.setId(1L);
@@ -172,7 +182,7 @@ class RecurringRuleServiceTest {
             when(accountMapper.selectById(1L)).thenReturn(null);
 
             assertThatThrownBy(() -> recurringRuleService.generateTransaction(rule))
-                    .isInstanceOf(IllegalArgumentException.class);
+                    .isInstanceOf(BizException.class);
 
             // 不调用 TransactionService
             verify(transactionService, never()).create(any());
@@ -214,7 +224,7 @@ class RecurringRuleServiceTest {
             recurringRuleService.updateNextExecute(rule);
 
             assertThat(rule.getNextExecute()).isEqualTo(LocalDate.of(2026, 5, 15));
-            assertThat(rule.getLastExecuted()).isEqualTo(LocalDate.now());
+            assertThat(rule.getLastExecuted()).isEqualTo(LocalDate.of(2026, 4, 15));
         }
 
         @Test
@@ -254,6 +264,7 @@ class RecurringRuleServiceTest {
             rule.setId(1L);
             rule.setFrequency("YEARLY");
             rule.setNextExecute(LocalDate.of(2026, 4, 15));
+            rule.setStartDate(LocalDate.of(2020, 4, 15));
 
             when(recurringRuleMapper.updateById(any(RecurringRule.class))).thenReturn(1);
 

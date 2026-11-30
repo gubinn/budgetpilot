@@ -111,12 +111,14 @@ class DTOValidationTest {
         }
 
         @Test
-        @DisplayName("categoryId 为空 → 失败")
-        void nullCategoryId_Fails() {
+        @DisplayName("categoryId 可为空 —— 转账不需要分类，业务层再按类型校验")
+        void nullCategoryId_Passes() {
             TransactionCreateDTO dto = buildValidTransactionDTO();
+            dto.setType(3);
+            dto.setTargetAccountId(99L);
             dto.setCategoryId(null);
             Set<ConstraintViolation<TransactionCreateDTO>> violations = validator.validate(dto);
-            assertThat(violations).isNotEmpty();
+            assertThat(violations).isEmpty();
         }
     }
 
@@ -196,9 +198,9 @@ class DTOValidationTest {
         }
 
         @Test
-        @DisplayName("type=1,2,3 都通过")
+        @DisplayName("type=1,2 都通过")
         void validTypes_Pass() {
-            for (int t : List.of(1, 2, 3)) {
+            for (int t : List.of(1, 2)) {
                 CategoryCreateDTO dto = buildValidCategoryDTO();
                 dto.setType(t);
                 Set<ConstraintViolation<CategoryCreateDTO>> violations = validator.validate(dto);

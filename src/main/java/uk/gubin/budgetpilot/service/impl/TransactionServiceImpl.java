@@ -395,6 +395,7 @@ public class TransactionServiceImpl extends ServiceImpl<TransactionMapper, Trans
         Long oldAccountId = entity.getAccountId();
         Integer oldType = entity.getType();
         BigDecimal oldAmount = entity.getAmount();
+        String oldReviewStatus = entity.getReviewStatus();
         boolean wasConfirmed = Boolean.TRUE.equals(entity.getIsConfirmed());
         boolean wasReconciled = Boolean.TRUE.equals(entity.getReconciled());
 
@@ -585,7 +586,10 @@ public class TransactionServiceImpl extends ServiceImpl<TransactionMapper, Trans
                 || oldAmount.compareTo(entity.getAmount()) != 0
                 || !Objects.equals(oldCategoryId, entity.getCategoryId())
                 || !Objects.equals(oldMonth, newMonth);
-        if (budgetRelevantChange) {
+        // 复核（PENDING → REVIEWED）即使分类没变，也要把交易从“不计预算”补进预算：
+        // 待复核交易创建时事件监听器会跳过预算，若这里不重算，预算 spent 会一直少这笔。
+        boolean reviewStatusChanged = !Objects.equals(oldReviewStatus, entity.getReviewStatus());
+        if (budgetRelevantChange || reviewStatusChanged) {
             boolean oldAffectsBudget = wasConfirmed && oldCategoryId != null && oldMonth != null
                     && oldType != null && (oldType == 1 || oldType == 4);
             boolean newAffectsBudget = Boolean.TRUE.equals(entity.getIsConfirmed())
@@ -1033,8 +1037,17 @@ public class TransactionServiceImpl extends ServiceImpl<TransactionMapper, Trans
      * 注册事务提交后缓存清除回调，确保提交后再清除缓存
      */
     private void registerCacheClearSync(LocalDate date) {
+        if (date == null) {
+            return;
+        }
         String month = date.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM"));
         Long userId = getCurrentUserId();
+        // 正常写操作运行在 @Transactional 内，提交后清缓存；
+        // 单元测试或非事务调用没有同步管理器，直接清，避免 IllegalStateException。
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            clearReportCache(month, userId);
+            return;
+        }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {

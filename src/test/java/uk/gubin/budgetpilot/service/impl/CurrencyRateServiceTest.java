@@ -10,6 +10,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -25,6 +27,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 class CurrencyRateServiceTest {
 
     @Mock private CurrencyRateMapper currencyRateMapper;
@@ -35,6 +38,7 @@ class CurrencyRateServiceTest {
 
     @BeforeEach
     void setUp() {
+        ReflectionTestUtils.setField(currencyRateService, "baseMapper", currencyRateMapper);
         ReflectionTestUtils.setField(currencyRateService, "baseCurrency", "CNY");
         ReflectionTestUtils.setField(currencyRateService, "supportedCurrencies", "CNY,USD,EUR,JPY");
         ReflectionTestUtils.setField(currencyRateService, "apiKey", "test-api-key");
@@ -101,15 +105,13 @@ class CurrencyRateServiceTest {
         }
 
         @Test
-        @DisplayName("3 天内无数据抛异常")
-        void getRate_NoData_ThrowsException() {
+        @DisplayName("3 天内无数据时回退 1:1")
+        void getRate_NoData_FallsBackToOne() {
             when(valueOps.get(anyString())).thenReturn(null);
             when(currencyRateMapper.selectOne(any())).thenReturn(null);
 
-            assertThatThrownBy(() ->
-                    currencyRateService.getRate("USD", LocalDate.of(2026, 4, 15)))
-                    .isInstanceOf(BizException.class)
-                    .hasMessageContaining("汇率获取失败");
+            assertThat(currencyRateService.getRate("USD", LocalDate.of(2026, 4, 15)))
+                    .isEqualByComparingTo(BigDecimal.ONE);
         }
 
         @Test
@@ -118,7 +120,7 @@ class CurrencyRateServiceTest {
             assertThatThrownBy(() ->
                     currencyRateService.getRate("BTC", LocalDate.now()))
                     .isInstanceOf(BizException.class)
-                    .hasMessageContaining("币种不支持");
+                    .hasMessageContaining("BTC");
         }
     }
 

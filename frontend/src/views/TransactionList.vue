@@ -100,7 +100,7 @@
       <n-descriptions v-if="reviewRow" :column="1" size="small" bordered>
         <n-descriptions-item label="日期">{{ reviewRow.transactionDate }}</n-descriptions-item>
         <n-descriptions-item label="金额">
-          {{ reviewRow.type === 1 ? '-' : '+' }}¥{{ reviewRow.amount }}
+          {{ reviewRow.type === 1 ? '-' : (reviewRow.type === 3 ? '' : '+') }}¥{{ reviewRow.amount }}
         </n-descriptions-item>
         <n-descriptions-item label="账户">{{ reviewRow.accountName || '-' }}</n-descriptions-item>
         <n-descriptions-item v-if="reviewRow.type === 3" label="转入账户">

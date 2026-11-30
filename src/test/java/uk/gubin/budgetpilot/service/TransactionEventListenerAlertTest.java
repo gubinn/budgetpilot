@@ -46,7 +46,8 @@ class TransactionEventListenerAlertTest {
         tx.setCategoryId(categoryId);
         tx.setAmountBase(new BigDecimal(amount));
         tx.setIsConfirmed(true);
-        tx.setTransactionDate(LocalDate.of(2026, 11, 23));
+        // 大额/日限额预警只看当天交易
+        tx.setTransactionDate(LocalDate.now());
         return tx;
     }
 

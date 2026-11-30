@@ -1,6 +1,6 @@
 <template>
   <div class="mobile-form-body">
-    <n-form ref="formRef" :model="form" label-placement="top" label-width="auto" class="m-form">
+    <n-form ref="formRef" :model="form" :rules="rules" label-placement="top" label-width="auto" class="m-form">
       <section class="m-card form-card">
         <!-- 类型选择 -->
         <n-radio-group v-model:value="form.type" class="type-group" size="large">
@@ -11,7 +11,7 @@
         </n-radio-group>
 
         <!-- 金额 -->
-        <n-form-item label="金额" class="amount-item">
+        <n-form-item label="金额" class="amount-item" path="amount">
           <n-input-number
             v-model:value="form.amount"
             :min="0.01"
@@ -32,7 +32,7 @@
         </n-form-item>
 
         <!-- 账户 -->
-        <n-form-item label="账户">
+        <n-form-item label="账户" path="accountId">
           <n-select v-model:value="form.accountId" :options="accountOptions" placeholder="选择账户" filterable size="large" />
         </n-form-item>
 
@@ -42,7 +42,7 @@
         </n-form-item>
 
         <!-- 分类 -->
-        <n-form-item :label="form.type === 3 || isEdit ? '分类（可选）' : '分类'">
+        <n-form-item :label="form.type === 3 || isEdit ? '分类（可选）' : '分类'" path="categoryId">
           <n-cascader
             v-model:value="form.categoryId"
             :options="categoryTree"
@@ -149,6 +149,23 @@ const form = ref({
 })
 
 const extFieldsList = ref([])
+
+// 与桌面端保持一致：金额/账户必填，普通新增交易必须选分类。
+// 此前手机表单没有 rules，空表单点“提交交易”会直接发出请求。
+const rules = {
+  amount: { required: true, type: 'number', message: '请输入金额', trigger: 'blur' },
+  accountId: { required: true, type: 'number', message: '请选择账户', trigger: 'change' },
+  categoryId: {
+    validator: (rule, value) => {
+      if (form.value.type === 3 || isEdit.value) return true
+      if (!value || (Array.isArray(value) && value.length === 0)) {
+        return new Error('请选择分类')
+      }
+      return true
+    },
+    trigger: 'change'
+  }
+}
 
 const currencyOptions = [
   { label: 'CNY', value: 'CNY' },

@@ -183,7 +183,7 @@
     <n-drawer v-model:show="showReview" placement="bottom" :height="'78vh'" class="review-drawer">
       <n-drawer-content title="复核交易" closable>
         <div v-if="reviewRow" class="review-summary">
-          <div class="review-amount">{{ reviewRow.transactionDate }} · {{ reviewRow.type === 1 ? '-' : '+' }}¥{{ formatNum(reviewRow.amount) }}</div>
+          <div class="review-amount">{{ reviewRow.transactionDate }} · {{ reviewRow.type === 1 ? '-' : (reviewRow.type === 3 ? '' : '+') }}¥{{ formatNum(reviewRow.amount) }}</div>
           <div v-if="reviewRow.type === 3" class="review-note">
             {{ reviewRow.accountName || '-' }} → {{ reviewRow.targetAccountName || '-' }}
           </div>

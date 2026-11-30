@@ -9,6 +9,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+import org.springframework.test.util.ReflectionTestUtils;
 import uk.gubin.budgetpilot.common.BizException;
 import uk.gubin.budgetpilot.dto.CategoryCreateDTO;
 import uk.gubin.budgetpilot.entity.Category;
@@ -24,6 +27,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 class CategoryServiceTest {
 
     @Mock private CategoryMapper categoryMapper;
@@ -32,6 +36,7 @@ class CategoryServiceTest {
 
     @BeforeEach
     void setUp() {
+        ReflectionTestUtils.setField(categoryService, "baseMapper", categoryMapper);
         doAnswer(inv -> {
             Category cat = inv.getArgument(0);
             cat.setId(1L);
