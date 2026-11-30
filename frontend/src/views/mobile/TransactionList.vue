@@ -189,7 +189,7 @@
           </div>
           <div class="review-note">{{ reviewRow.note || '无备注' }}</div>
         </div>
-        <n-radio-group v-model:value="reviewAction" class="review-options">
+        <n-radio-group v-model:value="reviewAction" class="review-options" @update:value="onReviewActionChange">
           <n-space vertical size="large">
             <n-radio v-for="opt in reviewActions" :key="opt.value" :value="opt.value">{{ opt.label }}</n-radio>
           </n-space>
@@ -198,6 +198,11 @@
           v-if="reviewAction === 'EXPENSE' || reviewAction === 'INCOME'"
           v-model:value="reviewCategoryId"
           :options="reviewCategoryOptions"
+          key-field="value"
+          label-field="label"
+          children-field="children"
+          to="body"
+          default-expand-all
           placeholder="选择分类"
           filterable
           clearable
@@ -433,7 +438,12 @@ const reviewCategoryOptions = computed(() => {
     return (nodes || [])
       .filter(c => c.type === type && !c.excludeFromReports
         && (type === 2 || c.budgetType !== 'NONE'))
-      .map(c => ({ label: c.name, value: c.id, children: build(c.children) }))
+      .map(c => {
+        const option = { label: c.name, value: c.id }
+        const children = build(c.children)
+        if (children.length) option.children = children
+        return option
+      })
   }
   return build(categories.value)
 })
@@ -472,6 +482,22 @@ function openReview(row) {
   reviewAction.value = null
   reviewCategoryId.value = null
   showReview.value = true
+}
+
+function hasCategory(nodes, id) {
+  return (nodes || []).some(n => n.value === id || hasCategory(n.children, id))
+}
+
+// 切换处理方式时，若交易已有同类型分类则预选，避免重复挑选
+function onReviewActionChange(action) {
+  if (action !== 'EXPENSE' && action !== 'INCOME') {
+    reviewCategoryId.value = null
+    return
+  }
+  const currentId = reviewRow.value?.categoryId
+  reviewCategoryId.value = currentId && hasCategory(reviewCategoryOptions.value, currentId)
+    ? currentId
+    : null
 }
 
 async function submitReview() {

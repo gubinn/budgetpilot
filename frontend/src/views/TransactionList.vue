@@ -96,7 +96,7 @@
     </div>
 
     <!-- 复核弹窗 -->
-    <n-modal v-model:show="showReview" preset="card" title="复核交易" style="width: 560px">
+    <n-modal v-model:show="showReview" preset="card" title="复核交易" style="width: min(680px, calc(100vw - 24px));">
       <n-descriptions v-if="reviewRow" :column="1" size="small" bordered>
         <n-descriptions-item label="日期">{{ reviewRow.transactionDate }}</n-descriptions-item>
         <n-descriptions-item label="金额">
@@ -111,7 +111,7 @@
 
       <n-form label-placement="left" label-width="90" style="margin-top: 16px">
         <n-form-item label="处理方式">
-          <n-radio-group v-model:value="reviewAction">
+          <n-radio-group v-model:value="reviewAction" @update:value="onReviewActionChange">
             <n-space vertical>
               <n-radio v-for="opt in reviewActions" :key="opt.value" :value="opt.value">
                 {{ opt.label }}
@@ -123,9 +123,16 @@
           <n-tree-select
             v-model:value="reviewCategoryId"
             :options="reviewCategoryOptions"
+            key-field="value"
+            label-field="label"
+            children-field="children"
+            to="body"
+            default-expand-all
             placeholder="选择分类"
             filterable
             clearable
+            :consistent-menu-width="false"
+            style="width: 100%"
           />
         </n-form-item>
       </n-form>
@@ -339,11 +346,12 @@ const reviewCategoryOptions = computed(() => {
     return (nodes || [])
       .filter(c => c.type === type && !c.excludeFromReports
         && (type === 2 || c.budgetType !== 'NONE'))
-      .map(c => ({
-        label: c.name,
-        value: c.id,
-        children: build(c.children)
-      }))
+      .map(c => {
+        const option = { label: c.name, value: c.id }
+        const children = build(c.children)
+        if (children.length) option.children = children
+        return option
+      })
   }
   return build(categories.value)
 })
@@ -642,6 +650,22 @@ function openReview(row) {
   reviewAction.value = null
   reviewCategoryId.value = null
   showReview.value = true
+}
+
+function hasCategory(nodes, id) {
+  return (nodes || []).some(n => n.value === id || hasCategory(n.children, id))
+}
+
+// 切换处理方式时，若交易已有同类型分类则预选，避免重复挑选
+function onReviewActionChange(action) {
+  if (action !== 'EXPENSE' && action !== 'INCOME') {
+    reviewCategoryId.value = null
+    return
+  }
+  const currentId = reviewRow.value?.categoryId
+  reviewCategoryId.value = currentId && hasCategory(reviewCategoryOptions.value, currentId)
+    ? currentId
+    : null
 }
 
 async function submitReview() {
