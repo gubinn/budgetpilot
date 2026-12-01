@@ -280,6 +280,49 @@ public class MerchantServiceImpl extends ServiceImpl<MerchantMapper, Merchant> i
 
     @Override
     @Transactional
+    public MerchantVO findOrCreateExact(String name, Long categoryId, boolean autoCreate) {
+        if (name == null || name.trim().isEmpty()) {
+            return null;
+        }
+        String exact = trimTo(name, 100);
+
+        Merchant match = findByName(exact, false);
+        if (match != null) {
+            if (!Boolean.TRUE.equals(match.getIsActive())) {
+                match.setIsActive(true);
+                baseMapper.updateById(match);
+            }
+            return toVO(match);
+        }
+
+        if (autoCreate) {
+            MerchantCreateDTO dto = new MerchantCreateDTO();
+            dto.setName(exact);
+            dto.setCategoryId(categoryId);
+            try {
+                MerchantVO created = create(dto);
+                return getById(created.getId());
+            } catch (DuplicateKeyException e) {
+                Merchant retry = findByName(exact, true);
+                if (retry != null) {
+                    return toVO(retry);
+                }
+                throw e;
+            } catch (BizException e) {
+                // 名称在并发下被其他请求创建
+                Merchant retry = findByName(exact, true);
+                if (retry != null) {
+                    return toVO(retry);
+                }
+                throw e;
+            }
+        }
+
+        return null;
+    }
+
+    @Override
+    @Transactional
     public void incrementUsage(Long merchantId) {
         if (merchantId == null) return;
         baseMapper.incrementUsage(merchantId, LocalDate.now());

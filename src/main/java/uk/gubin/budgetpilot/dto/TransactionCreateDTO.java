@@ -45,6 +45,8 @@ public class TransactionCreateDTO {
     @Size(max = 50, message = "商户名称不能超过50个字符")
     private String merchantName;
     private Boolean autoCreateMerchant = true;
+    /** 手动创建商户时按原始名称精确创建，不做「支付宝-」「财付通-」等品牌归一化 */
+    private Boolean merchantExact = false;
 
     private List<String> tags;
     private List<String> attachmentUrls;

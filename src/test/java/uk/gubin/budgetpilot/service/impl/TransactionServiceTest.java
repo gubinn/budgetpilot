@@ -23,13 +23,19 @@ import uk.gubin.budgetpilot.dto.TransactionQueryDTO;
 import uk.gubin.budgetpilot.dto.TransactionUpdateDTO;
 import uk.gubin.budgetpilot.entity.Account;
 import uk.gubin.budgetpilot.entity.Category;
+import uk.gubin.budgetpilot.entity.Merchant;
 import uk.gubin.budgetpilot.entity.Transaction;
 import uk.gubin.budgetpilot.event.TransactionEvent;
 import uk.gubin.budgetpilot.mapper.AccountMapper;
 import uk.gubin.budgetpilot.mapper.CategoryMapper;
+import uk.gubin.budgetpilot.mapper.MerchantMapper;
 import uk.gubin.budgetpilot.mapper.TransactionMapper;
+import uk.gubin.budgetpilot.service.AccountService;
 import uk.gubin.budgetpilot.service.BudgetService;
 import uk.gubin.budgetpilot.service.CurrencyRateService;
+import uk.gubin.budgetpilot.service.MerchantService;
+import uk.gubin.budgetpilot.service.reconciliation.ReconciliationStatsUpdater;
+import uk.gubin.budgetpilot.vo.MerchantVO;
 import uk.gubin.budgetpilot.vo.TransactionVO;
 
 import java.math.BigDecimal;
@@ -54,6 +60,11 @@ class TransactionServiceTest {
     @Mock private CurrencyRateService currencyRateService;
     @Mock private BudgetService budgetService;
     @Mock private ApplicationEventPublisher eventPublisher;
+    @Mock private MerchantService merchantService;
+    @Mock private MerchantMapper merchantMapper;
+    @Mock private ReconciliationStatsUpdater reconciliationStatsUpdater;
+    @Mock private AccountService accountService;
+    @Mock private org.springframework.data.redis.core.StringRedisTemplate redisTemplate;
 
     @Spy private ObjectMapper objectMapper = new ObjectMapper();
 
@@ -398,6 +409,78 @@ class TransactionServiceTest {
             // 待复核期间监听器跳过了预算，复核后必须按交易事实补算
             verify(budgetService, atLeastOnce()).recalculateItemSpent(eq(10L), eq("2026-03"));
             assertThat(existing.getReviewStatus()).isEqualTo("REVIEWED");
+        }
+
+        @Test
+        @DisplayName("修改交易商户 - 按 merchantId 关联并持久化")
+        void updateTransaction_ChangesMerchantById() {
+            Transaction existing = confirmedExpense();
+            Merchant target = new Merchant();
+            target.setId(2L);
+            target.setName("新商户");
+            target.setIsActive(true);
+
+            when(transactionMapper.selectById(100L)).thenReturn(existing);
+            when(accountMapper.selectById(1L)).thenReturn(account);
+            when(categoryMapper.selectById(10L)).thenReturn(category);
+            when(merchantMapper.selectById(2L)).thenReturn(target);
+            when(transactionMapper.updateById(any(Transaction.class))).thenReturn(1);
+
+            TransactionUpdateDTO dto = new TransactionUpdateDTO();
+            dto.setMerchantId(2L);
+
+            transactionService.update(100L, dto);
+
+            ArgumentCaptor<Transaction> captor = ArgumentCaptor.forClass(Transaction.class);
+            verify(transactionMapper).updateById(captor.capture());
+            assertThat(captor.getValue().getMerchantId()).isEqualTo(2L);
+        }
+
+        @Test
+        @DisplayName("修改交易商户 - 手动新建走精确名称，不走品牌归一化")
+        void updateTransaction_CreatesExactMerchant() {
+            Transaction existing = confirmedExpense();
+            Merchant target = new Merchant();
+            target.setId(7L);
+            target.setName("示例品牌食堂");
+            target.setIsActive(true);
+            MerchantVO created = new MerchantVO();
+            created.setId(7L);
+
+            when(transactionMapper.selectById(100L)).thenReturn(existing);
+            when(accountMapper.selectById(1L)).thenReturn(account);
+            when(categoryMapper.selectById(10L)).thenReturn(category);
+            when(merchantService.findOrCreateExact(eq("示例品牌食堂"), eq(10L), eq(true)))
+                    .thenReturn(created);
+            when(merchantMapper.selectById(7L)).thenReturn(target);
+            when(transactionMapper.updateById(any(Transaction.class))).thenReturn(1);
+
+            TransactionUpdateDTO dto = new TransactionUpdateDTO();
+            dto.setMerchantName("示例品牌食堂");
+            dto.setMerchantExact(true);
+
+            transactionService.update(100L, dto);
+
+            verify(merchantService).findOrCreateExact("示例品牌食堂", 10L, true);
+            verify(merchantService, never()).findOrCreate(anyString(), any(), anyBoolean());
+            ArgumentCaptor<Transaction> captor = ArgumentCaptor.forClass(Transaction.class);
+            verify(transactionMapper).updateById(captor.capture());
+            assertThat(captor.getValue().getMerchantId()).isEqualTo(7L);
+        }
+
+        private Transaction confirmedExpense() {
+            Transaction existing = new Transaction();
+            existing.setId(100L);
+            existing.setType(1);
+            existing.setAmount(new BigDecimal("100"));
+            existing.setAccountId(1L);
+            existing.setCategoryId(10L);
+            existing.setTransactionDate(LocalDate.of(2026, 3, 15));
+            existing.setCurrency("CNY");
+            existing.setAmountBase(new BigDecimal("100"));
+            existing.setIsConfirmed(true);
+            existing.setReviewStatus("REVIEWED");
+            return existing;
         }
 
         @Test

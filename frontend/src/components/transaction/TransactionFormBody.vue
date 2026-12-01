@@ -48,9 +48,11 @@
         filterable
         clearable
         remote
+        to="body"
         :loading="merchantLoading"
         @search="handleMerchantSearch"
-        @clear="form.merchantName = ''"
+        @update:value="onMerchantSelect"
+        @clear="onMerchantClear"
       />
     </n-form-item>
 
@@ -161,6 +163,8 @@ const allCategoryTree = ref([])
 const merchantOptions = ref([])
 const merchantLoading = ref(false)
 const merchantSearchTimer = ref(null)
+// 用户是否在商户框里输入了文字但还没点选结果
+const merchantTyped = ref(false)
 
 // 根据交易类型筛选分类（保持树形结构；混合类型父分类只保留匹配的子分类）
 const categoryTree = computed(() => {
@@ -198,34 +202,57 @@ async function handleMerchantSearch(keyword) {
 
   if (!keyword || keyword.trim().length < 1) {
     merchantOptions.value = []
+    merchantTyped.value = false
+    form.value.merchantName = ''
     return
   }
 
+  const typedKeyword = keyword.trim()
+  merchantTyped.value = true
+  // 立即记录输入值：用户可能不等防抖搜索返回就点保存
+  form.value.merchantName = typedKeyword
   merchantSearchTimer.value = setTimeout(async () => {
     merchantLoading.value = true
     try {
-      const res = await merchantApi.search(keyword.trim(), 10)
+      const kw = typedKeyword
+      const res = await merchantApi.search(kw, 10)
       const options = (res.data || []).map(m => ({
         label: m.name + (m.categoryName ? ` (${m.categoryName})` : ''),
-        value: m.id
+        value: m.id,
+        name: m.name
       }))
 
-      // 如果没有匹配结果，显示"创建新商户"选项
-      if (options.length === 0) {
+      // 只有存在同名商户时才不显示创建；否则允许随时按输入内容新建，
+      // 不再要求搜索结果为 0（避免输入包含已知品牌时无法创建新商户）。
+      if (!options.some(o => o.name === kw)) {
         options.push({
-          label: `创建新商户 "${keyword.trim()}"`,
-          value: 'new'
+          label: `创建新商户 "${kw}"`,
+          value: 'new',
+          name: kw
         })
       }
 
       merchantOptions.value = options
-      form.value.merchantName = keyword.trim()
     } catch (e) {
       message.error('搜索失败')
     } finally {
       merchantLoading.value = false
     }
   }, 300)
+}
+
+function onMerchantSelect(value) {
+  if (value === 'new') return
+  const option = merchantOptions.value.find(o => o.value === value)
+  if (option?.name) {
+    form.value.merchantName = option.name
+    merchantTyped.value = false
+  }
+}
+
+function onMerchantClear() {
+  form.value.merchantName = ''
+  merchantTyped.value = false
 }
 
 async function handleSubmit() {
@@ -253,13 +280,29 @@ async function handleSubmit() {
       data.transactionTime = parts[1] || null
     }
 
-    // 商户处理：如果选择的是 'new'，则设置 merchantName 让后端自动创建
-    if (data.merchantId === 'new') {
+    // 商户处理：
+    // - 选了已有商户：提交 merchantId；
+    // - 点了「创建新商户」或在搜索框里输入了文字但没点选：按输入内容精确创建；
+    // - 清空选择：显式告诉后端清空商户关联。
+    const typedMerchant = (form.value.merchantName || '').trim()
+    if (data.merchantId === 'new' || (merchantTyped.value && typedMerchant)) {
       data.merchantId = null
+      data.merchantName = typedMerchant
       data.autoCreateMerchant = true
+      data.merchantExact = true
     } else if (data.merchantId) {
       data.merchantName = undefined
       data.autoCreateMerchant = undefined
+      data.merchantExact = undefined
+      data.clearMerchant = undefined
+    } else if (typedMerchant) {
+      data.merchantId = null
+      data.merchantName = typedMerchant
+      data.autoCreateMerchant = true
+      data.merchantExact = true
+    } else {
+      data.merchantName = undefined
+      data.clearMerchant = isEdit.value
     }
 
     // 始终发送 extFields（空对象表示清空），避免后端保留旧扩展字段
@@ -315,8 +358,9 @@ onMounted(async () => {
       }
       // 如果有商户，加载商户选项
       if (t.merchantId && t.merchantName) {
-        merchantOptions.value = [{ label: t.merchantName, value: t.merchantId }]
+        merchantOptions.value = [{ label: t.merchantName, value: t.merchantId, name: t.merchantName }]
       }
+      merchantTyped.value = false
       extFieldsList.value = t.extFields ? Object.entries(t.extFields).map(([k, v]) => ({ key: k, value: String(v) })) : []
     } catch (e) {
       message.error(apiErrorMessage(e, '加载交易详情失败'))

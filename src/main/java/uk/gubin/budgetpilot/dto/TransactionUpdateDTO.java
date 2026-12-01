@@ -33,9 +33,13 @@ public class TransactionUpdateDTO {
     private Boolean clearCategory;
     private Long merchantId;
     private String merchantName;
+    /** 显式清空商户（把交易改回无商户） */
+    private Boolean clearMerchant;
     /** 修改分类时是否同步更新关联商户的默认分类（默认 true，用于学习） */
     private Boolean syncMerchantCategory = true;
     private Boolean autoCreateMerchant = true;
+    /** 手动创建商户时按原始名称精确创建，不做品牌归一化 */
+    private Boolean merchantExact = false;
     private List<String> tags;
     private List<String> attachmentUrls;
     private Boolean isConfirmed;

@@ -71,6 +71,12 @@ public interface MerchantService extends IService<Merchant> {
     MerchantVO findOrCreate(String name, Long categoryId, boolean autoCreate);
 
     /**
+     * 按用户输入的原始名称查找或创建商户，不做支付渠道/品牌归一化。
+     * 用于交易表单里手动「创建新商户」，避免「示例品牌食堂」被并进「北京大学」。
+     */
+    MerchantVO findOrCreateExact(String name, Long categoryId, boolean autoCreate);
+
+    /**
      * 更新商户使用统计
      */
     void incrementUsage(Long merchantId);

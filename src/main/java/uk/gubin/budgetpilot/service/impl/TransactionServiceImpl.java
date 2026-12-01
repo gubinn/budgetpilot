@@ -136,12 +136,17 @@ public class TransactionServiceImpl extends ServiceImpl<TransactionMapper, Trans
         Long merchantId = dto.getMerchantId();
         Merchant merchant = null;
         if (merchantId == null && dto.getMerchantName() != null && !dto.getMerchantName().trim().isEmpty()) {
-            // 模糊匹配或自动创建商户
-            MerchantVO merchantVO = merchantService.findOrCreate(
-                    dto.getMerchantName().trim(),
-                    dto.getCategoryId(),
-                    Boolean.TRUE.equals(dto.getAutoCreateMerchant())
-            );
+            // 手动创建走精确名称，导入/聊天记账仍走品牌归一化
+            boolean exact = Boolean.TRUE.equals(dto.getMerchantExact());
+            MerchantVO merchantVO = exact
+                    ? merchantService.findOrCreateExact(
+                            dto.getMerchantName().trim(),
+                            dto.getCategoryId(),
+                            Boolean.TRUE.equals(dto.getAutoCreateMerchant()))
+                    : merchantService.findOrCreate(
+                            dto.getMerchantName().trim(),
+                            dto.getCategoryId(),
+                            Boolean.TRUE.equals(dto.getAutoCreateMerchant()));
             if (merchantVO != null) {
                 merchantId = merchantVO.getId();
             }
@@ -408,11 +413,16 @@ public class TransactionServiceImpl extends ServiceImpl<TransactionMapper, Trans
         Merchant merchant = null;
         Long merchantId = dto.getMerchantId();
         if (merchantId == null && dto.getMerchantName() != null && !dto.getMerchantName().trim().isEmpty()) {
-            MerchantVO merchantVO = merchantService.findOrCreate(
-                    dto.getMerchantName().trim(),
-                    entity.getCategoryId(),
-                    Boolean.TRUE.equals(dto.getAutoCreateMerchant())
-            );
+            boolean exact = Boolean.TRUE.equals(dto.getMerchantExact());
+            MerchantVO merchantVO = exact
+                    ? merchantService.findOrCreateExact(
+                            dto.getMerchantName().trim(),
+                            entity.getCategoryId(),
+                            Boolean.TRUE.equals(dto.getAutoCreateMerchant()))
+                    : merchantService.findOrCreate(
+                            dto.getMerchantName().trim(),
+                            entity.getCategoryId(),
+                            Boolean.TRUE.equals(dto.getAutoCreateMerchant()));
             if (merchantVO != null) {
                 merchantId = merchantVO.getId();
             }
@@ -424,9 +434,10 @@ public class TransactionServiceImpl extends ServiceImpl<TransactionMapper, Trans
                 throw new BizException(ErrorCode.MERCHANT_NOT_FOUND);
             }
         }
-        // 只有显式传了 merchantId 或 merchantName 才改变商户关联；
+        // 只有显式传了 merchantId、merchantName 或 clearMerchant 才改变商户关联；
         // 只改分类等字段时保留原商户，避免误清空
-        if (dto.getMerchantId() != null || dto.getMerchantName() != null) {
+        if (dto.getMerchantId() != null || dto.getMerchantName() != null
+                || Boolean.TRUE.equals(dto.getClearMerchant())) {
             entity.setMerchantId(merchantId);
         }
 
@@ -551,6 +562,12 @@ public class TransactionServiceImpl extends ServiceImpl<TransactionMapper, Trans
                     .eq(Transaction::getId, id)
                     .set(Transaction::getCategoryId, null));
         }
+        // 同理，清空商户也需要显式 SQL；否则 updateById 会把 null 当“未传”忽略。
+        if (Boolean.TRUE.equals(dto.getClearMerchant()) && merchantId == null) {
+            baseMapper.update(null, new LambdaUpdateWrapper<Transaction>()
+                    .eq(Transaction::getId, id)
+                    .set(Transaction::getMerchantId, null));
+        }
 
         // 对账是快照：金额/日期/时间/币种/账户/类型变了，原来的对账关系不再成立。
         // 把账单行退回待处理，避免继续挂着「已对账」造成账实不符。
@@ -605,8 +622,8 @@ public class TransactionServiceImpl extends ServiceImpl<TransactionMapper, Trans
 
         eventPublisher.publishEvent(new TransactionEvent(this, entity, TransactionEvent.Action.UPDATE));
         registerCacheClearSync(entity.getTransactionDate());
-        log.info("Updated transaction: id={} type={} amount={} category={} account={} confirmed={}",
-                id, entity.getType(), entity.getAmount(), entity.getCategoryId(),
+        log.info("Updated transaction: id={} type={} amount={} category={} merchant={} account={} confirmed={}",
+                id, entity.getType(), entity.getAmount(), entity.getCategoryId(), entity.getMerchantId(),
                 entity.getAccountId(), entity.getIsConfirmed());
         return toVO(entity, account, category, merchant);
     }

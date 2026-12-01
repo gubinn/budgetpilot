@@ -66,10 +66,12 @@
             filterable
             clearable
             remote
+            to="body"
             size="large"
             :loading="merchantLoading"
             @search="handleMerchantSearch"
-            @clear="form.merchantName = ''"
+            @update:value="onMerchantSelect"
+            @clear="onMerchantClear"
           />
         </n-form-item>
 
@@ -184,6 +186,8 @@ const allCategoryTree = ref([])
 const merchantOptions = ref([])
 const merchantLoading = ref(false)
 const merchantSearchTimer = ref(null)
+// 用户是否在商户框里输入了文字但还没点选结果
+const merchantTyped = ref(false)
 
 const categoryTree = computed(() => {
   // 转账（3）没有收支分类：显示全部分类，作为可选备注；
@@ -213,27 +217,49 @@ async function handleMerchantSearch(keyword) {
   if (merchantSearchTimer.value) clearTimeout(merchantSearchTimer.value)
   if (!keyword || keyword.trim().length < 1) {
     merchantOptions.value = []
+    merchantTyped.value = false
+    form.value.merchantName = ''
     return
   }
+  const typedKeyword = keyword.trim()
+  merchantTyped.value = true
+  // 立即记录输入值：用户可能不等防抖搜索返回就点保存
+  form.value.merchantName = typedKeyword
   merchantSearchTimer.value = setTimeout(async () => {
     merchantLoading.value = true
     try {
-      const res = await merchantApi.search(keyword.trim(), 10)
+      const kw = typedKeyword
+      const res = await merchantApi.search(kw, 10)
       const options = (res.data || []).map(m => ({
         label: m.name + (m.categoryName ? ` (${m.categoryName})` : ''),
-        value: m.id
+        value: m.id,
+        name: m.name
       }))
-      if (options.length === 0) {
-        options.push({ label: `创建新商户 "${keyword.trim()}"`, value: 'new' })
+      // 只要没有同名商户就允许新建，避免输入包含已有品牌时无法创建
+      if (!options.some(o => o.name === kw)) {
+        options.push({ label: `创建新商户 "${kw}"`, value: 'new', name: kw })
       }
       merchantOptions.value = options
-      form.value.merchantName = keyword.trim()
     } catch (e) {
       message.error('搜索失败')
     } finally {
       merchantLoading.value = false
     }
   }, 300)
+}
+
+function onMerchantSelect(value) {
+  if (value === 'new') return
+  const option = merchantOptions.value.find(o => o.value === value)
+  if (option?.name) {
+    form.value.merchantName = option.name
+    merchantTyped.value = false
+  }
+}
+
+function onMerchantClear() {
+  form.value.merchantName = ''
+  merchantTyped.value = false
 }
 
 async function handleSubmit() {
@@ -260,12 +286,25 @@ async function handleSubmit() {
       data.transactionDate = parts[0]
       data.transactionTime = parts[1] || null
     }
-    if (data.merchantId === 'new') {
+    const typedMerchant = (form.value.merchantName || '').trim()
+    if (data.merchantId === 'new' || (merchantTyped.value && typedMerchant)) {
       data.merchantId = null
+      data.merchantName = typedMerchant
       data.autoCreateMerchant = true
+      data.merchantExact = true
     } else if (data.merchantId) {
       data.merchantName = undefined
       data.autoCreateMerchant = undefined
+      data.merchantExact = undefined
+      data.clearMerchant = undefined
+    } else if (typedMerchant) {
+      data.merchantId = null
+      data.merchantName = typedMerchant
+      data.autoCreateMerchant = true
+      data.merchantExact = true
+    } else {
+      data.merchantName = undefined
+      data.clearMerchant = isEdit.value
     }
     data.extFields = {}
     extFieldsList.value
@@ -315,8 +354,9 @@ onMounted(async () => {
         extFields: t.extFields || {}
       }
       if (t.merchantId && t.merchantName) {
-        merchantOptions.value = [{ label: t.merchantName, value: t.merchantId }]
+        merchantOptions.value = [{ label: t.merchantName, value: t.merchantId, name: t.merchantName }]
       }
+      merchantTyped.value = false
       extFieldsList.value = t.extFields ? Object.entries(t.extFields).map(([k, v]) => ({ key: k, value: String(v) })) : []
     } catch (e) {
       message.error(apiErrorMessage(e, '加载交易详情失败'))
