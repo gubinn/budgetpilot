@@ -83,10 +83,22 @@
                 </div>
                 <div v-if="hasBadges(tx)" class="tx-badges">
                   <n-tag v-if="!tx.isConfirmed" size="tiny" type="warning" :bordered="false">待入账</n-tag>
+                  <button
+                    v-if="!auth.isReadOnly && !tx.isConfirmed"
+                    class="confirm-link"
+                    :disabled="confirmingId === tx.id"
+                    @click.stop="confirmTx(tx)"
+                  >{{ confirmingId === tx.id ? '入账中…' : '确认入账' }}</button>
                   <n-tag v-if="tx.reviewStatus === 'PENDING'" size="tiny" type="warning" :bordered="false">待复核</n-tag>
                   <n-tag v-if="tx.reconciled" size="tiny" type="info" :bordered="false">已对账</n-tag>
                   <n-tag v-for="tag in (tx.tags || []).slice(0, 2)" :key="tag" size="tiny" :bordered="false">{{ tag }}</n-tag>
                   <button v-if="!auth.isReadOnly && tx.reviewStatus === 'PENDING'" class="review-link" @click.stop="openReview(tx)">去复核</button>
+                  <button
+                    v-if="!auth.isReadOnly"
+                    class="delete-link"
+                    :disabled="deletingId === tx.id"
+                    @click.stop="deleteTx(tx)"
+                  >{{ deletingId === tx.id ? '删除中…' : '删除' }}</button>
                 </div>
               </div>
               <div class="tx-side">
@@ -223,7 +235,7 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { useMessage } from 'naive-ui'
+import { useMessage, useDialog } from 'naive-ui'
 import { transactionApi, accountApi, categoryApi } from '@/api'
 import MobileTransactionFormBody from '@/components/transaction/MobileTransactionFormBody.vue'
 import { OptionsOutline, ReceiptOutline } from '@vicons/ionicons5'
@@ -233,6 +245,7 @@ import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
 const message = useMessage()
+const dialog = useDialog()
 const loading = ref(false)
 const transactions = ref([])
 const summary = ref(null)
@@ -296,6 +309,8 @@ const sheetRange = computed({
 
 const showEdit = ref(false)
 const editingId = ref(null)
+const confirmingId = ref(null)
+const deletingId = ref(null)
 
 const showReview = ref(false)
 const reviewRow = ref(null)
@@ -475,6 +490,41 @@ function openEdit(tx) {
 function onEditSaved() {
   showEdit.value = false
   reload()
+}
+
+async function confirmTx(tx) {
+  if (confirmingId.value != null) return
+  confirmingId.value = tx.id
+  try {
+    await transactionApi.confirm(tx.id)
+    message.success('已确认入账')
+    await reload()
+  } catch (e) {
+    message.error('确认失败: ' + (e?.message || e))
+  } finally {
+    confirmingId.value = null
+  }
+}
+
+function deleteTx(tx) {
+  dialog.warning({
+    title: '删除交易',
+    content: `确定删除这笔 ${tx.categoryName || '交易'} ¥${formatNum(tx.amount)} 吗？删除后会回滚账户余额。`,
+    positiveText: '删除',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      deletingId.value = tx.id
+      try {
+        await transactionApi.remove(tx.id)
+        message.success('已删除')
+        await reload()
+      } catch (e) {
+        message.error('删除失败: ' + (e?.message || e))
+      } finally {
+        deletingId.value = null
+      }
+    }
+  })
 }
 
 function openReview(row) {
@@ -835,6 +885,32 @@ onMounted(async () => {
   font-size: 12px;
   color: var(--bp-primary);
   font-weight: 500;
+}
+.confirm-link {
+  border: 1px solid rgba(24, 160, 88, 0.45);
+  background: rgba(24, 160, 88, 0.08);
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 12px;
+  line-height: 18px;
+  color: #18a058;
+  font-weight: 600;
+}
+.confirm-link:disabled {
+  color: #999;
+  opacity: 0.7;
+}
+.delete-link {
+  border: none;
+  background: none;
+  padding: 0 2px;
+  font-size: 12px;
+  color: #d03050;
+  font-weight: 500;
+}
+.delete-link:disabled {
+  color: #999;
+  opacity: 0.7;
 }
 .tx-side {
   flex-shrink: 0;

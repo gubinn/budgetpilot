@@ -61,6 +61,9 @@
           <n-form-item v-if="formData.type === 5 || formData.type === 6" label="提前天数">
             <n-input-number v-model:value="formData.advanceDays" :min="1" :max="30" />
           </n-form-item>
+          <n-form-item v-if="formData.type === 10" label="提前天数">
+            <n-input-number v-model:value="formData.advanceDays" :min="1" :max="90" placeholder="到期前多少天先提醒一次" />
+          </n-form-item>
           <n-form-item v-if="formData.type === 7" label="检查日">
             <n-input-number v-model:value="formData.checkDay" :min="1" :max="28" />
           </n-form-item>
@@ -113,7 +116,8 @@ const typeOptions = [
   { label: '信用卡还款提醒', value: 5 },
   { label: '周期账单提醒', value: 6 },
   { label: '预算未设定提醒', value: 7 },
-  { label: '待确认交易提醒', value: 8 }
+  { label: '待确认交易提醒', value: 8 },
+  { label: '卡券到期提醒', value: 10 }
 ]
 
 const channelOptions = [
@@ -145,6 +149,7 @@ function formatConfig(rule) {
     case 6: return `提前 ${config.advance_days} 天提醒`
     case 7: return `每月 ${config.check_day} 日检查`
     case 8: return `待确认超过 ${config.min_count} 笔`
+    case 10: return `卡券到期前 ${config.advance_days} 天提醒`
     default: return ''
   }
 }
@@ -180,6 +185,7 @@ const handleCreate = async () => {
     else if (formData.value.type === 6) config = { advance_days: formData.value.advanceDays }
     else if (formData.value.type === 7) config = { check_day: formData.value.checkDay }
     else if (formData.value.type === 8) config = { min_count: formData.value.minCount }
+    else if (formData.value.type === 10) config = { advance_days: formData.value.advanceDays }
 
     await request.post('/alert-rules', {
       name: formData.value.name, type: formData.value.type,

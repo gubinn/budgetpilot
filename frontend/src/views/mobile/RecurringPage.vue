@@ -62,7 +62,16 @@
             <n-select v-model:value="createForm.accountId" :options="accountOptions" placeholder="选择" filterable size="large" />
           </n-form-item>
           <n-form-item label="分类" required>
-            <n-select v-model:value="createForm.categoryId" :options="categoryFlatOptions" placeholder="选择" filterable size="large" />
+            <n-tree-select
+              v-model:value="createForm.categoryId"
+              :options="categoryTree"
+              placeholder="选择分类"
+              filterable
+              clearable
+              default-expand-all
+              size="large"
+              style="width: 100%"
+            />
           </n-form-item>
           <n-form-item v-if="createForm.type === 1" label="商户">
             <n-select v-model:value="createForm.merchantId" :options="merchantOptions" placeholder="可选" filterable clearable size="large" />
@@ -137,7 +146,17 @@ const createForm = ref({
 const currencyOptions = computed(() => currencies.value.map(c => ({ label: c, value: c })))
 const accountOptions = computed(() => accounts.value.map(a => ({ label: a.name, value: a.id })))
 const merchantOptions = computed(() => merchants.value.map(m => ({ label: m.name, value: m.id })))
-const categoryFlatOptions = computed(() => categories.value.map(c => ({ label: c.name, value: c.id })))
+function buildCategoryTree(list, parentId = 0) {
+  return list
+    .filter(c => c.parentId === parentId)
+    .map(c => ({
+      label: c.name,
+      key: c.id,
+      children: buildCategoryTree(list, c.id)
+    }))
+}
+
+const categoryTree = computed(() => buildCategoryTree(categories.value))
 
 const frequencyOptions = [
   { label: '每天', value: 'DAILY' },

@@ -10,6 +10,11 @@
         <span class="logo-word">BudgetPilot</span>
       </div>
       <div class="header-right">
+        <n-dropdown v-if="!auth.isReadOnly" :options="moreOptions" trigger="click" @select="handleMoreSelect">
+          <n-button quaternary circle size="small" aria-label="更多功能">
+            <template #icon><n-icon><MenuOutline /></n-icon></template>
+          </n-button>
+        </n-dropdown>
         <n-badge v-if="!auth.isReadOnly" :value="alertCount" :show="alertCount > 0">
           <n-button quaternary circle size="small" @click="router.push('/alerts')">
             <template #icon><n-icon><NotificationsOutline /></n-icon></template>
@@ -69,7 +74,7 @@ import {
   HomeOutline, ReceiptOutline, WalletOutline,
   BarChartOutline, FolderOutline, AddOutline,
   NotificationsOutline, PersonOutline, LogOutOutline,
-  ChevronBackOutline, EyeOutline
+  ChevronBackOutline, EyeOutline, MenuOutline
 } from '@vicons/ionicons5'
 
 const router = useRouter()
@@ -128,6 +133,24 @@ const pageTitle = computed(() => {
   }
   return map[route.name] || 'BudgetPilot'
 })
+
+const moreOptions = computed(() => {
+  const items = [
+    { label: '预算管理', key: '/budget' },
+    { label: '卡券包', key: '/cards' },
+    { label: '往来款', key: '/receivables' },
+    { label: '商户管理', key: '/merchants' },
+    { label: '周期交易', key: '/recurring' },
+    { label: '预警规则', key: '/alert-rules' },
+    { label: '系统设置', key: '/settings' }
+  ]
+  if (auth.isAdmin) items.push({ label: '用户管理', key: '/users' })
+  return items
+})
+
+function handleMoreSelect(key) {
+  router.push(key)
+}
 
 const userDropdownOptions = computed(() => [
   { label: `${auth.nickname}`, key: 'profile', disabled: true },

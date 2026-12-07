@@ -14,7 +14,10 @@
 
     <div class="m-section-head list-head">
       <span class="m-muted">共 {{ groups.length }} 个父分类 · {{ categoryCount }} 个分类</span>
-      <n-button text type="primary" size="small" @click="toggleAll">{{ allExpanded ? '全部收起' : '全部展开' }}</n-button>
+      <div class="head-actions">
+        <n-button text type="primary" size="small" @click="openMerge">合并分类</n-button>
+        <n-button text type="primary" size="small" @click="toggleAll">{{ allExpanded ? '全部收起' : '全部展开' }}</n-button>
+      </div>
     </div>
 
     <!-- 分类列表：父分类可折叠 -->
@@ -70,6 +73,29 @@
         </div>
       </div>
     </div>
+
+    <!-- 合并分类 -->
+    <n-drawer v-model:show="showMerge" :height="'62vh'" placement="bottom">
+      <n-drawer-content title="合并分类" closable>
+        <div class="m-form">
+          <n-form-item label="源分类（合并后停用）">
+            <n-select v-model:value="mergeSourceId" :options="mergeOptions" filterable placeholder="要停用的分类" size="large" />
+          </n-form-item>
+          <n-form-item label="目标分类（保留）">
+            <n-select v-model:value="mergeTargetId" :options="mergeOptions" filterable placeholder="保留的分类" size="large" />
+          </n-form-item>
+          <n-alert type="warning" :bordered="false">
+            源分类的交易、预算、商户默认分类都会转到目标分类，源分类随后停用。只支持叶子分类。
+          </n-alert>
+        </div>
+        <template #footer>
+          <div class="m-sheet-actions">
+            <n-button type="primary" :loading="mergeSubmitting" @click="handleMerge">合并</n-button>
+            <n-button quaternary @click="showMerge = false">取消</n-button>
+          </div>
+        </template>
+      </n-drawer-content>
+    </n-drawer>
 
     <!-- 新增/编辑弹窗 -->
     <n-drawer v-model:show="showCreate" :height="'72vh'" placement="bottom">
@@ -127,6 +153,10 @@ const showCreate = ref(false)
 const editingId = ref(null)
 const submitting = ref(false)
 const expandedIds = ref(new Set())
+const showMerge = ref(false)
+const mergeSourceId = ref(null)
+const mergeTargetId = ref(null)
+const mergeSubmitting = ref(false)
 
 const form = ref({ name: '', type: 1, parentId: 0, budgetType: 'DAILY', color: '#3498db', icon: '' })
 
@@ -149,6 +179,13 @@ const budgetTypeLabels = {
 function budgetTagType(type) {
   return type === 'FIXED' ? 'default' : type === 'SPECIAL' ? 'warning' : 'error'
 }
+
+const mergeOptions = computed(() => categories.value
+  .filter(c => !c.isSystem && !categories.value.some(child => child.parentId === c.id))
+  .map(c => ({
+    label: `${c.parentId ? '　' : ''}${c.name}${c.budgetType && c.type === 1 ? `（${budgetTypeLabels[c.budgetType] || c.budgetType}）` : ''}`,
+    value: c.id
+  })))
 
 const parentOptions = computed(() => {
   // 混合类型父分类（如「往来款」）在收入/支出两种表单里都要可选
@@ -235,6 +272,34 @@ function handleAction(key, cat) {
   else if (key === 'delete') handleDelete(cat.id)
 }
 
+function openMerge() {
+  mergeSourceId.value = null
+  mergeTargetId.value = null
+  showMerge.value = true
+}
+
+async function handleMerge() {
+  if (!mergeSourceId.value || !mergeTargetId.value) {
+    message.error('请选择源分类和目标分类')
+    return
+  }
+  if (mergeSourceId.value === mergeTargetId.value) {
+    message.error('源分类和目标分类不能相同')
+    return
+  }
+  mergeSubmitting.value = true
+  try {
+    await categoryApi.merge(mergeSourceId.value, mergeTargetId.value)
+    message.success('合并完成')
+    showMerge.value = false
+    await loadCategories()
+  } catch (e) {
+    message.error(e.response?.data?.message || '合并失败')
+  } finally {
+    mergeSubmitting.value = false
+  }
+}
+
 function openCreate() {
   editingId.value = null
   form.value = { name: '', type: filterType.value || 1, parentId: 0, budgetType: 'DAILY', color: '#3498db', icon: '' }
@@ -310,6 +375,11 @@ onMounted(loadCategories)
 .list-head {
   margin-bottom: -2px;
   padding: 0 4px;
+}
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .cat-list {

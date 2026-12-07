@@ -5,6 +5,11 @@
       <template #prefix><n-icon :size="16"><SearchOutline /></n-icon></template>
     </n-input>
 
+    <div class="m-section-head">
+      <span class="m-muted">共 {{ total }} 个商户</span>
+      <n-button text type="primary" size="small" @click="handleConsolidate">合并重复商户</n-button>
+    </div>
+
     <!-- 商户列表 -->
     <n-spin :show="loading && !merchants.length">
       <div v-if="merchants.length" class="merchant-list">
@@ -152,6 +157,26 @@ function merchantActions(m) {
   const actions = [{ label: '编辑商户', key: 'edit' }]
   if (!m.isSystem) actions.push({ label: '删除商户', key: 'delete' })
   return actions
+}
+
+function handleConsolidate() {
+  dialog.warning({
+    title: '合并重复商户',
+    content: '将按支付渠道、公司后缀和品牌名聚合重复商户，原始名称会保留为别名，交易不会丢失。是否继续？',
+    positiveText: '开始合并',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      try {
+        const res = await merchantApi.consolidate()
+        const d = res.data || {}
+        message.success(`合并完成：处理 ${d.groups ?? 0} 组，合并 ${d.mergedGroups ?? 0} 组，删除 ${d.deleted ?? 0} 条重复商户`)
+        page.value = 1
+        loadData()
+      } catch (e) {
+        message.error(e.response?.data?.message || '合并失败')
+      }
+    }
+  })
 }
 
 function handleAction(key, m) {
