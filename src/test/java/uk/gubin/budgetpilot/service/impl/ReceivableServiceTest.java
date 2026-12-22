@@ -174,6 +174,48 @@ class ReceivableServiceTest {
     }
 
     @Test
+    @DisplayName("备注里的“付方张三（5678）”能识别为还款人")
+    void counterpartyFromPaymentPartyInNote() {
+        whenTransactions(
+                tx(1L, 1, lend.getId(), "5000", "2026-12-16", 44L, null, "收款人：张三"),
+                tx(2L, 2, collect.getId(), "5000", "2026-12-18", null, null,
+                        "您账户1234于12月18日收到本行转入人民币5000.00，余额1000.00，"
+                                + "付方张三（5678），备注：转账")
+        );
+
+        ReceivableOverviewVO result = service.buildOverview(2L, false);
+
+        assertThat(result.getSummary().getReceivableTotal()).isEqualByComparingTo("0.00");
+        assertThat(result.getGroups()).hasSize(1);
+        ReceivableGroupVO group = result.getGroups().get(0);
+        assertThat(group.getCounterparty()).isEqualTo("张三");
+        assertThat(group.getPrincipalTotal()).isEqualByComparingTo("5000.00");
+        assertThat(group.getSettledTotal()).isEqualByComparingTo("5000.00");
+        assertThat(group.getOutstanding()).isEqualByComparingTo("0.00");
+    }
+
+    @Test
+    @DisplayName("“转入-张三”商户名去掉前缀后归到同一人")
+    void counterpartyFromTransferInMerchant() {
+        Merchant incoming = new Merchant();
+        incoming.setId(45L);
+        incoming.setName("转入-张三");
+        lenient().when(merchantMapper.selectBatchIds(any())).thenReturn(List.of(borrower, incoming));
+
+        whenTransactions(
+                tx(1L, 1, lend.getId(), "1000", "2026-01-01", 44L, null, "借出"),
+                tx(2L, 2, collect.getId(), "1000", "2026-02-01", 45L, null, "收回")
+        );
+
+        ReceivableOverviewVO result = service.buildOverview(2L, false);
+
+        assertThat(result.getGroups()).hasSize(1);
+        ReceivableGroupVO group = result.getGroups().get(0);
+        assertThat(group.getCounterparty()).isEqualTo("张三");
+        assertThat(group.getOutstanding()).isEqualByComparingTo("0.00");
+    }
+
+    @Test
     @DisplayName("识别不出对方时归入未标注，并提示补商户")
     void unlabeledCounterparty() {
         whenTransactions(tx(1L, 1, lend.getId(), "500", "2026-01-01", null, null, "转账"));

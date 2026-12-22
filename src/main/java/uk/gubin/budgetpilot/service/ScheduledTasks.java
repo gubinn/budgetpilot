@@ -22,6 +22,8 @@ import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * 定时任务
@@ -683,12 +685,37 @@ public class ScheduledTasks {
 
     private BigDecimal getWeekExpense(LocalDate start, LocalDate end) {
         LambdaQueryWrapper<Transaction> query = new LambdaQueryWrapper<>();
-        query.eq(Transaction::getType, 1)
+        query.in(Transaction::getType, 1, 4)
                 .eq(Transaction::getIsConfirmed, true)
+                .eq(Transaction::getReviewStatus, "REVIEWED")
                 .ge(Transaction::getTransactionDate, start)
                 .le(Transaction::getTransactionDate, end);
         List<Transaction> txs = transactionMapper.selectList(query);
-        return txs.stream().map(Transaction::getAmountBase).reduce(BigDecimal.ZERO, BigDecimal::add);
+        Map<Long, Category> categories = categoryMapper.selectList(new LambdaQueryWrapper<>())
+                .stream()
+                .collect(Collectors.toMap(Category::getId, category -> category, (a, b) -> a));
+        return txs.stream()
+                .filter(tx -> isReportableExpense(tx, categories))
+                .map(tx -> {
+                    BigDecimal amount = tx.getAmountBase() == null
+                            ? BigDecimal.ZERO : tx.getAmountBase();
+                    return tx.getType() == 4 ? amount.negate() : amount;
+                })
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    /**
+     * 只统计真实支出分类：排除「往来款/借出款」等 budgetType=NONE 的流水，
+     * 与报表口径保持一致，避免把借出/收回误报成消费异常。
+     */
+    private boolean isReportableExpense(Transaction tx, Map<Long, Category> categories) {
+        if (tx.getCategoryId() == null) {
+            return false;
+        }
+        Category category = categories.get(tx.getCategoryId());
+        return category != null && category.getType() != null && category.getType() == 1
+                && !"NONE".equals(category.getBudgetType())
+                && !Boolean.TRUE.equals(category.getExcludeFromReports());
     }
 
     private LocalDate getPaymentDate(Account card, LocalDate today) {

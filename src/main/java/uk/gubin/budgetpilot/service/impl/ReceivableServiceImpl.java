@@ -75,7 +75,7 @@ public class ReceivableServiceImpl implements ReceivableService {
     );
 
     private static final Pattern NOTE_RECEIVER = Pattern.compile(
-            "(?:收款人|收款方|对方户名|对方|付款人)[：:\\s]*([\\u4e00-\\u9fa5A-Za-z·]{2,20})");
+            "(?:收款人|收款方|对方户名|对方|付款人|付款方|付方|转入方)[：:\\s]*([\\u4e00-\\u9fa5A-Za-z·]{2,20})");
     private static final Pattern NOTE_TRANSFER = Pattern.compile(
             "(?:转给|转账给|借给|借予)[：:\\s]*([\\u4e00-\\u9fa5A-Za-z·]{2,20})");
     private static final Pattern NOTE_REPAY = Pattern.compile(
@@ -387,9 +387,11 @@ public class ReceivableServiceImpl implements ReceivableService {
         }
         String value = raw.trim().replaceAll("\\s+", "");
         value = value.replaceAll("^[：:，,。.\\-]+|[：:，,。.\\-]+$", "");
-        if (value.startsWith("转账-") || value.startsWith("转账_")) {
+        if (value.startsWith("转账-") || value.startsWith("转账_")
+                || value.startsWith("转入-") || value.startsWith("转入_")) {
             value = value.substring(3);
-        } else if (value.startsWith("转账") && value.length() > 4) {
+        } else if ((value.startsWith("转账") || value.startsWith("转入"))
+                && value.length() > 4) {
             value = value.substring(2);
         }
         if (value.length() < 2 || value.length() > 50) {
